@@ -9,6 +9,12 @@
 -- TODO: the current userdata handling system only works for engine userdatas; anything userdata-like won't work. so anything trying to pretend to be a userdata won't work
 -- TODO: also won't work when layering proxies on proxies
 
+-- if shared object is available, it'll just use that instead.
+
+shared = shared or getmetatable''
+
+local sharedKey = "terra_proxy_out"
+
 terra_proxy = {}
 local cleanupRequests = {}
 local userdataSentProxies = {}
@@ -33,11 +39,17 @@ local function maybeHookUninit()
 end
 
 local function makeUserdataProxy(ud,callMsg,delMsg,existsMsg)
-    local uuid = sb.makeUuid()
-    local obj = {userdata=ud}
-    local out = {terra_proxy_special=true,terra_proxy_id=uuid,terra_proxy_callMsg=callMsg,terra_proxy_delMsg=delMsg,terra_proxy_existsMsg=existsMsg}
-    userdataSentProxies[uuid] = obj
-    return out
+    if shared then
+        local out = {terra_proxy_special="sharedKey",terra_proxy_key=sharedKey}
+        shared[sharedKey] = ud
+        return out
+    else
+        local uuid = sb.makeUuid()
+        local obj = {userdata=ud}
+        local out = {terra_proxy_special="userdata",terra_proxy_id=uuid,terra_proxy_callMsg=callMsg,terra_proxy_delMsg=delMsg,terra_proxy_existsMsg=existsMsg}
+        userdataSentProxies[uuid] = obj
+        return out
+    end
 end
 local lastCleaned = 0
 local function cleanUserdata()
@@ -54,23 +66,29 @@ local function cleanUserdata()
 end
 local function maybeUserdata(v,entityId)
     if type(v) == "table" and v.terra_proxy_special then
-        local proxy = {terra_proxy_id=v.terra_proxy_id}
-        userdataReceivedProxies_uuids[v.terra_proxy_id] = {msg=v.terra_proxy_delMsg,eid=entityId}
-        userdataReceivedProxies[v.terra_proxy_id] = proxy
-        setmetatable(proxy,{__index=function(t,k)
-            if world.sendEntityMessage(entityId,v.terra_proxy_existsMsg,v.terra_proxy_id,k):result() then
-                local func = function(t,...)
-                    cleanUserdata()
-                    local p = world.sendEntityMessage(entityId,v.terra_proxy_callMsg,v.terra_proxy_id,k,...)
-                    return maybeUserdata(p:result(),entityId)
+        if v.terra_proxy_special == "userdata" then
+            local proxy = {terra_proxy_id=v.terra_proxy_id}
+            userdataReceivedProxies_uuids[v.terra_proxy_id] = {msg=v.terra_proxy_delMsg,eid=entityId}
+            userdataReceivedProxies[v.terra_proxy_id] = proxy
+            setmetatable(proxy,{__index=function(t,k)
+                if world.sendEntityMessage(entityId,v.terra_proxy_existsMsg,v.terra_proxy_id,k):result() then
+                    local func = function(t,...)
+                        cleanUserdata()
+                        local p = world.sendEntityMessage(entityId,v.terra_proxy_callMsg,v.terra_proxy_id,k,...)
+                        return maybeUserdata(p:result(),entityId)
+                    end
+                    t[k] = func
+                    return func
+                else
+                    t[k] = nil
                 end
-                t[k] = func
-                return func
-            else
-                t[k] = nil
-            end
-        end})
-        return proxy
+            end})
+            return proxy
+        else -- sharedKey
+            local out = shared[v.terra_proxy_key]
+            shared[v.terra_proxy_key] = nil -- make sure it's cleaned up
+            return out
+        end
     else
         return v
     end
@@ -108,7 +126,7 @@ local function iterateMessages(name,t,f,msgs)
             message.setHandler(msg,function(_,isLocal,...)
                 if not isLocal then return end
                 local out = v(...)
-                if type(out) == "userdata" then
+                if shared or type(out) == "userdata" then
                     return makeUserdataProxy(out,msgs[5],msgs[6],msgs[7])
                 end
                 return out

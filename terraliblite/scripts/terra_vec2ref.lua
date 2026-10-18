@@ -163,3 +163,23 @@ function vec2.lerpToRef(ratio, a, b, out)
   out[2] = a[2] + (b[2] - a[2]) * ratio
   return out
 end
+
+function vec2.rotateVector(vector, dir)
+  -- more efficient than combining vec2.angle and vec2.rotate
+  -- equivalent to multiplying the two vectors as complex numbers
+  local sinAngle = dir[2]
+  local cosAngle = dir[1]
+
+  return {
+    vector[1] * cosAngle - vector[2] * sinAngle,
+    vector[1] * sinAngle + vector[2] * cosAngle
+  }
+end
+function vec2.rotateVectorToRef(vector, dir, out)
+  local sinAngle = dir[2]
+  local cosAngle = dir[1]
+
+  out[1] = vector[1] * cosAngle - vector[2] * sinAngle
+  out[2] = vector[1] * sinAngle + vector[2] * cosAngle
+  return out
+end

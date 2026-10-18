@@ -115,7 +115,7 @@ function collisionScan(a,b,kinds)
             for i=ed:movingCollisionCount()-1,0,-1 do
                 local coll = ed:movingCollision(i)
                 if coll and kindsWhitelist[coll.collisionKind] then
-                    if inPhysCategory(coll.categoryFilter) then
+                    if inPhysCategory(coll.categoryFilter) and coll.collision[1] then
                         coll.translatedCollision = poly.translate(coll.collision,coll.position)
                         coll.translatedCollisionRelative = poly.translate(coll.collision,world.distance(coll.position,scan.refPos))
                         coll.boundBox = poly.boundBox(coll.translatedCollision)
